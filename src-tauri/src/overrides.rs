@@ -70,7 +70,7 @@ const PANEL_DPI_DEFAULT: f64 = 2.0;
 
 /// Things aggressive configs hide (fixes from the OptimizationLock FAQ), as switches. Share codes store
 /// them by position, so new ones go at the end and a dead one is marked `retired` instead of removed.
-pub const FIXES: [Fix; 8] = [
+pub const FIXES: [Fix; 9] = [
     Fix {
         id: "portraits_dark",
         label: "Hero lighting in the shop and end screen",
@@ -145,6 +145,15 @@ pub const FIXES: [Fix; 8] = [
         },
         // Retired in 0.9.8: with its fade-distance half blocked, the effect of the panel DPI alone is unconfirmed.
         retired: true,
+    },
+    Fix {
+        id: "cloth",
+        label: "Moving cloth (coats, capes and skirts)",
+        // Unset is the game's own: cloth simulates. Off freezes cloth in its rest pose for a little CPU time.
+        entries: || vec![Entry::off("cloth_update")],
+        hide: Some(|| vec![Entry::set("cloth_update", "false")]),
+        shown: |src| !is_false(convar_value(src, "cloth_update")),
+        retired: false,
     },
 ];
 
@@ -480,6 +489,18 @@ mod tests {
         // Share codes store switches by position: the first slot stays where it was.
         assert_eq!(FIXES[0].id, "portraits_dark");
         assert_eq!(FIXES[7].id, "far_effects");
+        assert_eq!(FIXES[8].id, "cloth");
+    }
+
+    #[test]
+    fn cloth_moves_unless_the_config_freezes_it() {
+        let cloth = fix("cloth");
+        assert!((cloth.shown)(GI), "unset is the game's own: cloth moves");
+        assert!((cloth.shown)(&with_convar("cloth_update \"true\"")));
+        let frozen = with_convar("cloth_update \"false\"");
+        assert!(!(cloth.shown)(&frozen));
+        assert!((cloth.shown)(&apply(&frozen, &(cloth.entries)()).unwrap()));
+        assert!(!(cloth.shown)(&apply(GI, &(cloth.hide.unwrap())()).unwrap()));
     }
 
     #[test]
