@@ -22,6 +22,8 @@ const HAS_ASPECT: u8 = 2;
 const HAS_FPS: u8 = 4;
 const HAS_FPS_UI: u8 = 8;
 const HAS_FIXES: u8 = 16;
+/// Switches 8 to 15, in a second byte after the first. Older apps skip it and read the code without them.
+const HAS_FIXES_HIGH: u8 = 32;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shared {
@@ -95,18 +97,23 @@ pub fn encode(s: &Shared) -> Result<String, String> {
     b.extend_from_slice(&s.pack_hash);
     let o = &s.settings;
     let aspect = o.aspect.as_deref().and_then(|a| a.parse::<f64>().ok()).map(|a| (a * 100.0).round() as u16);
-    let fixes: u8 = FIXES.iter().enumerate().filter(|(_, f)| !f.retired && o.fixes.iter().any(|x| x == f.id)).map(|(i, _)| 1u8 << i).fold(0, |a, x| a | x);
+    let fix_bits: u16 = FIXES.iter().enumerate().filter(|(_, f)| !f.retired && o.fixes.iter().any(|x| x == f.id)).map(|(i, _)| 1u16 << i).fold(0, |a, x| a | x);
+    let [fixes_high, fixes] = fix_bits.to_be_bytes();
     let flags = (if s.safe { SAFE } else { 0 })
         | (if aspect.is_some() { HAS_ASPECT } else { 0 })
         | (if o.fps_max.is_some() { HAS_FPS } else { 0 })
         | (if o.fps_max_ui.is_some() { HAS_FPS_UI } else { 0 })
-        | (if fixes != 0 { HAS_FIXES } else { 0 });
+        | (if fixes != 0 { HAS_FIXES } else { 0 })
+        | (if fixes_high != 0 { HAS_FIXES_HIGH } else { 0 });
     b.push(flags);
     for v in [aspect, o.fps_max.map(|v| v.min(u16::MAX as u32) as u16), o.fps_max_ui.map(|v| v.min(u16::MAX as u32) as u16)].into_iter().flatten() {
         b.extend_from_slice(&v.to_be_bytes());
     }
     if fixes != 0 {
         b.push(fixes);
+    }
+    if fixes_high != 0 {
+        b.push(fixes_high);
     }
     b.push(checksum(&b));
     let chars = to_base32(&b);
@@ -147,7 +154,9 @@ pub fn decode(text: &str) -> Result<Shared, String> {
     let aspect = if flags & HAS_ASPECT != 0 { Some(format!("{:.2}", u16v()? as f64 / 100.0)) } else { None };
     let fps_max = if flags & HAS_FPS != 0 { Some(u16v()? as u32) } else { None };
     let fps_max_ui = if flags & HAS_FPS_UI != 0 { Some(u16v()? as u32) } else { None };
-    let fix_bits = if flags & HAS_FIXES != 0 { next()? } else { 0 };
+    let low = if flags & HAS_FIXES != 0 { next()? } else { 0 };
+    let high = if flags & HAS_FIXES_HIGH != 0 { next()? } else { 0 };
+    let fix_bits = u16::from_be_bytes([high, low]);
     let fixes = FIXES.iter().enumerate().filter(|(i, f)| !f.retired && fix_bits & (1 << i) != 0).map(|(_, f)| f.id.to_string()).collect();
     let aspect = aspect.map(|a| crate::overrides::parse_aspect(&a)).transpose()?;
     Ok(Shared { repo, pack_hash, safe: flags & SAFE != 0, settings: Overrides { fixes, aspect, fps_max, fps_max_ui, ..Default::default() } })
@@ -197,6 +206,14 @@ mod tests {
         let code = encode(&full).unwrap();
         assert!(code.len() <= 30, "{code}");
         assert_eq!(decode(&code).unwrap(), full);
+    }
+
+    #[test]
+    fn switches_past_the_eighth_round_trip() {
+        for fixes in [vec!["cloth".to_string()], vec!["decals".to_string(), "cloth".to_string()]] {
+            let s = shared("alzzzik/alz-deadlock-cfg", Overrides { fixes, ..Default::default() });
+            assert_eq!(decode(&encode(&s).unwrap()).unwrap(), s);
+        }
     }
 
     #[test]
