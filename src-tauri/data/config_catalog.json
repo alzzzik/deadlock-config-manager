@@ -71,13 +71,14 @@
       "kind": "repo",
       "repo": "alzzzik/alz-deadlock-cfg",
       "title": "alz",
-      "description": "More FPS while staying mod compatible. Stable for any GPU, apex-complock for NVIDIA RTX with CompLock's mod paks.",
+      "description": "More FPS while staying mod compatible. Stable for any GPU, apex-complock for NVIDIA RTX with CompLock's mod paks, lowend-complock-test (test) for low-FPS PCs.",
       "author": "alzzzik",
       "license": "GPL-3.0",
-      "updated": "2026-11-28",
+      "updated": "2026-12-20",
       "configs": [
         "stable",
-        "apex-complock"
+        "apex-complock",
+        "lowend-complock-test"
       ]
     },
     {
